@@ -84,7 +84,8 @@ Berikut urutan yang benar dan aman untuk dijalankan di komputer kantor:
    docker exec -i si-arema-db mysql --default-character-set=utf8mb4 -usi_arema -psi_arema_secret db_arsip_bps < db_arsip_bps_siap_import_kantor.sql
    ```
    *(Jika file `.sql` ada di folder `Downloads`, ganti bagian paling kanan dengan `"%USERPROFILE%\Downloads\db_arsip_bps_siap_import_kantor.sql"`.)*
+   https://drive.google.com/file/d/1Y5_jfyWzRmk2G9G5oVmbwpxDWph8-uUE/view?usp=sharing
 
-5. **Buka aplikasi di browser**:
+6. **Buka aplikasi di browser**:
    - Akses `http://localhost:8001/admin/login`
    - Login dengan `admin@bps.go.id` / password `password`, lalu **segera ganti password Administrator**.

@@ -134,16 +134,13 @@ class BackupArchiveCommand extends Command
         $tables = DB::connection()->select('SHOW TABLES');
         $dbName = DB::connection()->getDatabaseName();
         $tableKey = "Tables_in_{$dbName}";
+        $pdo = DB::connection()->getPdo();
+        $transientDataTables = ['cache', 'cache_locks', 'jobs', 'job_batches', 'failed_jobs', 'sessions'];
 
         foreach ($tables as $tableObj) {
             $table = $tableObj->$tableKey ?? current((array) $tableObj);
 
-            // Skip transient tables if not needed
-            if (in_array($table, ['cache', 'cache_locks', 'jobs', 'job_batches', 'failed_jobs'])) {
-                continue;
-            }
-
-            // Structure
+            // Always export schema so restoring onto a fresh database works cleanly
             $createTableStmt = DB::connection()->select("SHOW CREATE TABLE `{$table}`");
             if (! empty($createTableStmt)) {
                 $createSql = $createTableStmt[0]->{'Create Table'} ?? '';
@@ -151,23 +148,30 @@ class BackupArchiveCommand extends Command
                 fwrite($handle, $createSql.";\n\n");
             }
 
-            // Data
-            $rows = DB::table($table)->get();
-            if ($rows->count() > 0) {
-                foreach ($rows as $row) {
-                    $rowArray = (array) $row;
-                    $columns = array_map(fn ($col) => "`{$col}`", array_keys($rowArray));
-                    $values = array_map(function ($val) {
-                        if ($val === null) {
-                            return 'NULL';
-                        }
+            // Skip dumping transient runtime rows (sessions, cache, queue jobs)
+            if (in_array($table, $transientDataTables, true)) {
+                continue;
+            }
 
-                        return "'".addslashes((string) $val)."'";
-                    }, array_values($rowArray));
+            // Stream data rows and escape values via PDO::quote
+            $hasRows = false;
+            foreach (DB::table($table)->cursor() as $row) {
+                $rowArray = (array) $row;
+                $columns = array_map(fn ($col) => "`{$col}`", array_keys($rowArray));
+                $values = array_map(function ($val) use ($pdo) {
+                    if ($val === null) {
+                        return 'NULL';
+                    }
 
-                    $insertSql = "INSERT INTO `{$table}` (".implode(', ', $columns).') VALUES ('.implode(', ', $values).");\n";
-                    fwrite($handle, $insertSql);
-                }
+                    return $pdo->quote((string) $val);
+                }, array_values($rowArray));
+
+                $insertSql = "INSERT INTO `{$table}` (".implode(', ', $columns).') VALUES ('.implode(', ', $values).");\n";
+                fwrite($handle, $insertSql);
+                $hasRows = true;
+            }
+
+            if ($hasRows) {
                 fwrite($handle, "\n");
             }
         }

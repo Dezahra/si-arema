@@ -8,10 +8,12 @@ use App\Models\ArchiveFile;
 use App\Models\Division;
 use App\Models\User;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 use Maatwebsite\Excel\Facades\Excel;
 use Tests\TestCase;
+use ZipArchive;
 
 class SecurityAndExportTest extends TestCase
 {
@@ -176,5 +178,59 @@ class SecurityAndExportTest extends TestCase
             ->callAction('export_excel');
 
         Excel::assertDownloaded('DAFTAR_ARSIP_BPS_MALANG_IPDS_2025.xlsx');
+    }
+
+    public function test_archive_backup_command_escapes_sql_and_skips_transient_rows(): void
+    {
+        ArchiveBox::create([
+            'box_number' => 'BKP-01',
+            'division' => 'Umum',
+            'year' => 2026,
+            'description' => "Catatan 'khusus'\nBaris kedua",
+        ]);
+
+        DB::table('sessions')->insert([
+            'id' => 'test_transient_session_id',
+            'payload' => 'payload',
+            'last_activity' => time(),
+        ]);
+
+        $beforeFiles = glob(storage_path('app/backups/BACKUP_ARSIP_BPS_*.zip')) ?: [];
+        $createdZip = null;
+
+        try {
+            $this->artisan('archive:backup')->assertSuccessful();
+
+            $afterFiles = glob(storage_path('app/backups/BACKUP_ARSIP_BPS_*.zip')) ?: [];
+            $newFiles = array_values(array_diff($afterFiles, $beforeFiles));
+
+            $this->assertNotEmpty($newFiles);
+            $createdZip = $newFiles[0];
+
+            $zip = new ZipArchive;
+            $this->assertTrue($zip->open($createdZip) === true);
+
+            $sqlIndex = false;
+            for ($i = 0; $i < $zip->numFiles; $i++) {
+                $name = $zip->getNameIndex($i);
+                if (str_ends_with($name, '.sql')) {
+                    $sqlIndex = $i;
+                    break;
+                }
+            }
+
+            $this->assertNotFalse($sqlIndex);
+            $sqlContent = $zip->getFromIndex($sqlIndex);
+            $zip->close();
+
+            $this->assertStringContainsString('CREATE TABLE `sessions`', $sqlContent);
+            $this->assertStringNotContainsString('INSERT INTO `sessions`', $sqlContent);
+            $this->assertStringNotContainsString('test_transient_session_id', $sqlContent);
+            $this->assertStringContainsString("Catatan \\'khusus\\'\\nBaris kedua", $sqlContent);
+        } finally {
+            if ($createdZip && file_exists($createdZip)) {
+                @unlink($createdZip);
+            }
+        }
     }
 }

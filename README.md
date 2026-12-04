@@ -56,3 +56,35 @@ If you discover a security vulnerability within Laravel, please send an e-mail t
 ## License
 
 The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+
+Hampir betul! Hanya perlu sedikit penyesuaian karena **`Get-Content` tidak bisa jalan di CMD** (itu perintah khusus PowerShell).
+
+Berikut urutan yang benar dan aman untuk dijalankan di komputer kantor:
+
+1. **Instal & buka prasyarat**
+   - Instal **Git for Windows** dan **Docker Desktop**.
+   - Buka **Docker Desktop** sampai statusnya **Engine running** (ikon paus tidak berkedip).
+
+2. **Buka CMD** (di folder tempat project mau ditaruh, misal `C:\`), lalu jalankan:
+   ```cmd
+   git clone https://github.com/Dezahra/si-arema.git
+   cd si-arema
+   docker compose up -d --build
+   ```
+   *(Jika nanti terjadi error BuildKit `EOF`, jalankan di CMD: `set DOCKER_BUILDKIT=0` lalu `docker compose build` dan `docker compose up -d`.)*
+
+3. **Tunggu ±10–15 detik** sampai setup awal container selesai, pastikan dengan:
+   ```cmd
+   docker compose ps
+   ```
+   Pastikan `si-arema-db` berstatus `(healthy)` dan `si-arema-app` berstatus `Up`.
+
+4. **Salin/taruh file `db_arsip_bps_siap_import_kantor.sql` ke dalam folder `si-arema`** (yang tadi di-clone), lalu di **CMD yang sama** jalankan:
+   ```cmd
+   docker exec -i si-arema-db mysql --default-character-set=utf8mb4 -usi_arema -psi_arema_secret db_arsip_bps < db_arsip_bps_siap_import_kantor.sql
+   ```
+   *(Jika file `.sql` ada di folder `Downloads`, ganti bagian paling kanan dengan `"%USERPROFILE%\Downloads\db_arsip_bps_siap_import_kantor.sql"`.)*
+
+5. **Buka aplikasi di browser**:
+   - Akses `http://localhost:8001/admin/login`
+   - Login dengan `admin@bps.go.id` / password `password`, lalu **segera ganti password Administrator**.

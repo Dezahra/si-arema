@@ -1,0 +1,71 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: si-arema-app
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-8001}:80"
+      - "${APP_SSL_PORT:-8443}:443"
+    environment:
+      APP_NAME: SI-AREMA
+      APP_ENV: production
+      APP_DEBUG: "false"
+      APP_URL: ${DOCKER_APP_URL:-http://localhost:8001}
+      APP_LOCALE: id
+      DB_CONNECTION: mysql
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_DATABASE: ${DOCKER_DB_DATABASE:-db_arsip_bps}
+      DB_USERNAME: ${DOCKER_DB_USERNAME:-si_arema}
+      DB_PASSWORD: ${DOCKER_DB_PASSWORD:-si_arema_secret}
+      SESSION_DRIVER: database
+      CACHE_STORE: database
+      QUEUE_CONNECTION: database
+      FILESYSTEM_DISK: local
+    volumes:
+      - app_storage:/var/www/html/storage/app
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: mysql:8.0
+    container_name: si-arema-db
+    restart: unless-stopped
+    ports:
+      - "${DB_HOST_PORT:-3309}:3306"
+    environment:
+      MYSQL_DATABASE: ${DOCKER_DB_DATABASE:-db_arsip_bps}
+      MYSQL_USER: ${DOCKER_DB_USERNAME:-si_arema}
+      MYSQL_PASSWORD: ${DOCKER_DB_PASSWORD:-si_arema_secret}
+      MYSQL_ROOT_PASSWORD: ${DOCKER_DB_ROOT_PASSWORD:-root_secret}
+    volumes:
+      - db_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  phpmyadmin:
+    build:
+      context: .
+      dockerfile: Dockerfile.phpmyadmin
+    container_name: si-arema-phpmyadmin
+    restart: unless-stopped
+    ports:
+      - "${PMA_PORT:-8080}:80"
+    environment:
+      PMA_HOST: db
+      PMA_PORT: 3306
+      UPLOAD_LIMIT: 64M
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  app_storage:
+  db_data:

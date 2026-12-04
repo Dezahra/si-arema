@@ -1,0 +1,78 @@
+FROM alpine:latest
+
+RUN apk add --no-cache \
+    nginx \
+    php83 \
+    php83-ctype \
+    php83-fpm \
+    php83-iconv \
+    php83-json \
+    php83-mbstring \
+    php83-mysqli \
+    php83-openssl \
+    php83-session \
+    php83-xml \
+    phpmyadmin \
+    supervisor \
+    && ln -sf /usr/bin/php83 /usr/bin/php \
+    && ln -sf /usr/sbin/php-fpm83 /usr/sbin/php-fpm \
+    && sed -i 's/^user = .*/user = nginx/' /etc/php83/php-fpm.d/www.conf \
+    && sed -i 's/^group = .*/group = nginx/' /etc/php83/php-fpm.d/www.conf \
+    && sed -i 's/^listen = .*/listen = 127.0.0.1:9000/' /etc/php83/php-fpm.d/www.conf \
+    && sed -i 's/^;clear_env = no/clear_env = no/' /etc/php83/php-fpm.d/www.conf \
+    && { \
+        echo "upload_max_filesize = 64M"; \
+        echo "post_max_size = 64M"; \
+        echo "memory_limit = 256M"; \
+        echo "max_execution_time = 300"; \
+    } > /etc/php83/conf.d/99-pma.ini \
+    && mkdir -p /run/nginx /var/lib/phpmyadmin/tmp \
+    && chown -R nginx:nginx /var/lib/phpmyadmin /etc/phpmyadmin \
+    && { \
+        echo 'server {'; \
+        echo '    listen 80 default_server;'; \
+        echo '    root /usr/share/webapps/phpmyadmin;'; \
+        echo '    index index.php index.html;'; \
+        echo '    client_max_body_size 64M;'; \
+        echo '    location / {'; \
+        echo '        try_files $uri $uri/ =404;'; \
+        echo '    }'; \
+        echo '    location ~ \.php$ {'; \
+        echo '        fastcgi_pass 127.0.0.1:9000;'; \
+        echo '        fastcgi_index index.php;'; \
+        echo '        fastcgi_param SCRIPT_FILENAME $realpath_root$fastcgi_script_name;'; \
+        echo '        include fastcgi_params;'; \
+        echo '    }'; \
+        echo '}'; \
+    } > /etc/nginx/http.d/default.conf \
+    && { \
+        echo '[supervisord]'; \
+        echo 'nodaemon=true'; \
+        echo 'user=root'; \
+        echo '[program:php-fpm]'; \
+        echo 'command=php-fpm -F'; \
+        echo 'autorestart=true'; \
+        echo '[program:nginx]'; \
+        echo 'command=nginx -g "daemon off;"'; \
+        echo 'autorestart=true'; \
+    } > /etc/supervisord.conf \
+    && { \
+        echo '#!/bin/sh'; \
+        echo 'set -e'; \
+        echo 'php -r "'; \
+        echo '  \$file = '\''/etc/phpmyadmin/config.inc.php'\'';'; \
+        echo '  \$cfg = file_get_contents(\$file);'; \
+        echo '  \$secret = bin2hex(random_bytes(16));'; \
+        echo '  \$host = getenv('\''PMA_HOST'\'') ?: '\''db'\'';'; \
+        echo '  \$cfg = preg_replace(\"/'\''blowfish_secret'\''\\]\\s*=\\s*'\''[^'\'']*'\''/\", \"'\''blowfish_secret'\''] = '\''\" . \$secret . \"'\''\", \$cfg);'; \
+        echo '  \$cfg = preg_replace(\"/'\''host'\''\\]\\s*=\\s*'\''[^'\'']*'\''/\", \"'\''host'\''] = '\''\" . \$host . \"'\''\", \$cfg);'; \
+        echo '  if (strpos(\$cfg, '\''TempDir'\'') === false) { \$cfg .= \"\\n\\$cfg['\''TempDir'\''] = '\''/var/lib/phpmyadmin/tmp'\'';\\n\"; }'; \
+        echo '  file_put_contents(\$file, \$cfg);'; \
+        echo '"'; \
+        echo 'exec /usr/bin/supervisord -c /etc/supervisord.conf'; \
+    } > /usr/local/bin/pma-start.sh \
+    && chmod +x /usr/local/bin/pma-start.sh
+
+EXPOSE 80
+
+CMD ["/usr/local/bin/pma-start.sh"]
